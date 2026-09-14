@@ -234,6 +234,7 @@
   </header>
 
   <div class="buttons" id="buttonRow"></div>
+  <button id="noteOnlyBtn" class="btn-sm" style="width:100%;margin-bottom:20px;">+ Add a note (no medicine)</button>
 
   <div class="toast" id="toast">
     <div class="t-head" id="toastHead">Logged.</div>
@@ -347,7 +348,8 @@ function logDose(medIndex){
   saveEntries(entries);
   pendingEntryId = entry.id;
 
-  document.getElementById('toastHead').textContent = `Logged ${names[medIndex]} at ${formatTime(entry.ts)}.`;
+  const label = medIndex === null ? 'Note' : names[medIndex];
+  document.getElementById('toastHead').textContent = `${medIndex === null ? 'Adding a note at' : 'Logged ' + label + ' at'} ${formatTime(entry.ts)}.`;
   document.getElementById('feelingInput').value = '';
   document.getElementById('toast').classList.add('show');
   document.getElementById('feelingInput').focus();
@@ -355,6 +357,8 @@ function logDose(medIndex){
   renderButtons();
   renderHistory();
 }
+
+document.getElementById('noteOnlyBtn').addEventListener('click', () => logDose(null));
 
 document.getElementById('saveFeeling').addEventListener('click', () => {
   const text = document.getElementById('feelingInput').value.trim();
@@ -366,7 +370,18 @@ document.getElementById('saveFeeling').addEventListener('click', () => {
   }
   closeToast();
 });
-document.getElementById('skipFeeling').addEventListener('click', closeToast);
+document.getElementById('skipFeeling').addEventListener('click', () => {
+  if (pendingEntryId){
+    const e = entries.find(x => x.id === pendingEntryId);
+    if (e && e.medIndex === null && !e.feeling){
+      entries = entries.filter(x => x.id !== pendingEntryId);
+      saveEntries(entries);
+      renderButtons();
+      renderHistory();
+    }
+  }
+  closeToast();
+});
 function closeToast(){
   document.getElementById('toast').classList.remove('show');
   pendingEntryId = null;
@@ -423,10 +438,13 @@ function renderHistory(){
       const feelingHtml = e.feeling
         ? `<div class="feeling">${escapeHtml(e.feeling)}</div>`
         : `<div class="feeling empty">No note</div>`;
+      const nameHtml = e.medIndex === null
+        ? `<div class="med-name" style="color:var(--muted);">Note</div>`
+        : `<div class="med-name m${e.medIndex}">${escapeHtml(names[e.medIndex] || 'Medicine')}</div>`;
       row.innerHTML = `
         <div class="time">${formatTime(e.ts)}</div>
         <div class="body">
-          <div class="med-name m${e.medIndex}">${escapeHtml(names[e.medIndex] || 'Medicine')}</div>
+          ${nameHtml}
           ${feelingHtml}
         </div>
         <button class="del" data-id="${e.id}" title="Delete entry">✕</button>
@@ -482,7 +500,8 @@ document.getElementById('exportBtn').addEventListener('click', exportCsv);
 const pastModal = document.getElementById('pastModal');
 document.getElementById('addPastBtn').addEventListener('click', () => {
   const sel = document.getElementById('pastMed');
-  sel.innerHTML = names.map((n,i) => `<option value="${i}">${escapeHtml(n)}</option>`).join('');
+  sel.innerHTML = names.map((n,i) => `<option value="${i}">${escapeHtml(n)}</option>`).join('')
+    + `<option value="-1">Just a note (no medicine)</option>`;
   const now = new Date();
   document.getElementById('pastDate').value = now.toLocaleDateString('en-CA');
   document.getElementById('pastTime').value = now.toTimeString().slice(0,5);
@@ -491,7 +510,8 @@ document.getElementById('addPastBtn').addEventListener('click', () => {
 });
 document.getElementById('cancelPast').addEventListener('click', () => pastModal.classList.remove('show'));
 document.getElementById('savePast').addEventListener('click', () => {
-  const medIndex = parseInt(document.getElementById('pastMed').value);
+  const rawMed = parseInt(document.getElementById('pastMed').value);
+  const medIndex = rawMed === -1 ? null : rawMed;
   const dateVal = document.getElementById('pastDate').value;
   const timeVal = document.getElementById('pastTime').value;
   if (!dateVal || !timeVal){
@@ -504,6 +524,10 @@ document.getElementById('savePast').addEventListener('click', () => {
     return;
   }
   const feeling = document.getElementById('pastFeeling').value.trim();
+  if (medIndex === null && !feeling){
+    alert('A note-only record needs some text — otherwise there\'s nothing to log.');
+    return;
+  }
   entries.push({ id: Date.now() + '-' + Math.random().toString(36).slice(2,7), medIndex, ts, feeling });
   saveEntries(entries);
   pastModal.classList.remove('show');
@@ -521,7 +545,7 @@ function exportCsv(){
     const d = new Date(e.ts);
     const dateStr = d.toLocaleDateString('en-CA'); // YYYY-MM-DD, unambiguous
     const timeStr = d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', hour12:false});
-    const med = names[e.medIndex] || 'Medicine';
+    const med = e.medIndex === null ? 'Note' : (names[e.medIndex] || 'Medicine');
     const feeling = (e.feeling || '').replace(/"/g,'""');
     rows.push([dateStr, timeStr, med, feeling]);
   });
