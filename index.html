@@ -341,6 +341,17 @@ function medLabel(idx){
   return names[idx] || 'Medicine';
 }
 function newId(){ return Date.now() + '-' + Math.random().toString(36).slice(2,7); }
+
+// Auto-logged Pantoprazole entries are stored separately (linkedTo = the parent
+// dose's id) but displayed/exported merged into the parent's row.
+function linkInfo(){
+  const ids = new Set(entries.map(e => e.id));
+  const parentsWithChild = new Set(
+    entries.filter(e => e.linkedTo && ids.has(e.linkedTo)).map(e => e.linkedTo)
+  );
+  return { ids, parentsWithChild };
+}
+function isMergedChild(e, link){ return !!(e.linkedTo && link.ids.has(e.linkedTo)); }
 let activeRange = '7';
 let pendingEntryId = null;
 
@@ -444,7 +455,10 @@ function renderHistory(){
   if (activeRange !== 'all'){
     cutoff = Date.now() - parseInt(activeRange)*86400000;
   }
-  const filtered = entries.filter(e => e.ts >= cutoff).sort((a,b) => b.ts - a.ts);
+  const link = linkInfo();
+  const filtered = entries
+    .filter(e => e.ts >= cutoff && !isMergedChild(e, link))
+    .sort((a,b) => b.ts - a.ts);
 
   if (filtered.length === 0){
     list.innerHTML = '<div class="empty-state">No entries in this period yet.</div>';
@@ -471,7 +485,7 @@ function renderHistory(){
         : `<div class="feeling empty">No note</div>`;
       const nameHtml = e.medIndex === null
         ? `<div class="med-name" style="color:var(--muted);">Note</div>`
-        : `<div class="med-name m${e.medIndex}">${escapeHtml(medLabel(e.medIndex))}</div>`;
+        : `<div class="med-name m${e.medIndex}">${escapeHtml(medLabel(e.medIndex) + (link.parentsWithChild.has(e.id) ? ' + Pantoprazole' : ''))}</div>`;
       row.innerHTML = `
         <div class="time">${formatTime(e.ts)}</div>
         <div class="body">
@@ -489,7 +503,7 @@ function renderHistory(){
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-id');
       const hasLinked = entries.some(e => e.linkedTo === id);
-      if (confirm(hasLinked ? 'Delete this entry and its linked Pantoprazole entry?' : 'Delete this entry?')){
+      if (confirm(hasLinked ? 'Delete this entry (both medicines)?' : 'Delete this entry?')){
         entries = entries.filter(e => e.id !== id && e.linkedTo !== id);
         saveEntries(entries);
         renderButtons();
