@@ -178,6 +178,7 @@
   .entry .med-name{font-size:14px;font-weight:600;}
   .entry .med-name.m0{color:var(--teal);}
   .entry .med-name.m1{color:var(--amber);}
+  .entry .med-name.m2{color:#A98BE0;}
   .entry .feeling{font-size:13.5px;color:var(--muted);margin-top:3px;line-height:1.4;}
   .entry .feeling.empty{font-style:italic;opacity:.6;}
   .entry .del{
@@ -266,6 +267,8 @@
     <input type="text" id="nameA" maxlength="30">
     <label for="nameB">Button 2</label>
     <input type="text" id="nameB" maxlength="30">
+    <label for="pantoWith">Also log Pantoprazole automatically with</label>
+    <select id="pantoWith" style="width:100%;background:var(--surface-2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:9px 11px;font-size:14px;margin-bottom:14px;"></select>
     <div class="actions">
       <button class="btn-sm" id="cancelSettings">Cancel</button>
       <button class="btn-sm primary" id="saveSettings">Save</button>
@@ -314,6 +317,30 @@ function saveNames(names){
 
 let entries = loadEntries();
 let names = loadNames();
+
+// Pantoprazole has no button of its own: it is logged automatically alongside
+// whichever button is chosen in settings (defaults to the one named "Diclofenac").
+const PANTO_KEY = 'medlog_panto_with_v1';
+const PANTO_INDEX = 2;
+function loadPantoWith(){
+  try{
+    const v = localStorage.getItem(PANTO_KEY);
+    if (v !== null) return v === 'none' ? null : parseInt(v);
+  }catch(e){}
+  const i = names.findIndex(n => /diclofenac/i.test(n));
+  return i >= 0 ? i : null;
+}
+function savePantoWith(v){
+  try{ localStorage.setItem(PANTO_KEY, v === null ? 'none' : String(v)); }catch(e){}
+}
+let pantoWith = loadPantoWith();
+
+function medLabel(idx){
+  if (idx === null) return 'Note';
+  if (idx === PANTO_INDEX) return 'Pantoprazole';
+  return names[idx] || 'Medicine';
+}
+function newId(){ return Date.now() + '-' + Math.random().toString(36).slice(2,7); }
 let activeRange = '7';
 let pendingEntryId = null;
 
@@ -343,12 +370,16 @@ function timeAgo(ts){
 }
 
 function logDose(medIndex){
-  const entry = { id: Date.now() + '-' + Math.random().toString(36).slice(2,7), medIndex, ts: Date.now(), feeling: '' };
+  const entry = { id: newId(), medIndex, ts: Date.now(), feeling: '' };
   entries.push(entry);
+  const withPanto = medIndex !== null && medIndex === pantoWith;
+  if (withPanto){
+    entries.push({ id: newId(), medIndex: PANTO_INDEX, ts: entry.ts, feeling: '', linkedTo: entry.id });
+  }
   saveEntries(entries);
   pendingEntryId = entry.id;
 
-  const label = medIndex === null ? 'Note' : names[medIndex];
+  const label = medIndex === null ? 'Note' : names[medIndex] + (withPanto ? ' + Pantoprazole' : '');
   document.getElementById('toastHead').textContent = `${medIndex === null ? 'Adding a note at' : 'Logged ' + label + ' at'} ${formatTime(entry.ts)}.`;
   document.getElementById('feelingInput').value = '';
   document.getElementById('toast').classList.add('show');
@@ -440,7 +471,7 @@ function renderHistory(){
         : `<div class="feeling empty">No note</div>`;
       const nameHtml = e.medIndex === null
         ? `<div class="med-name" style="color:var(--muted);">Note</div>`
-        : `<div class="med-name m${e.medIndex}">${escapeHtml(names[e.medIndex] || 'Medicine')}</div>`;
+        : `<div class="med-name m${e.medIndex}">${escapeHtml(medLabel(e.medIndex))}</div>`;
       row.innerHTML = `
         <div class="time">${formatTime(e.ts)}</div>
         <div class="body">
@@ -457,8 +488,9 @@ function renderHistory(){
   list.querySelectorAll('.del').forEach(btn => {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-id');
-      if (confirm('Delete this entry?')){
-        entries = entries.filter(e => e.id !== id);
+      const hasLinked = entries.some(e => e.linkedTo === id);
+      if (confirm(hasLinked ? 'Delete this entry and its linked Pantoprazole entry?' : 'Delete this entry?')){
+        entries = entries.filter(e => e.id !== id && e.linkedTo !== id);
         saveEntries(entries);
         renderButtons();
         renderHistory();
@@ -481,6 +513,10 @@ const settingsModal = document.getElementById('settingsModal');
 document.getElementById('settingsBtn').addEventListener('click', () => {
   document.getElementById('nameA').value = names[0];
   document.getElementById('nameB').value = names[1];
+  const sel = document.getElementById('pantoWith');
+  sel.innerHTML = `<option value="none">Nothing (off)</option>`
+    + names.map((n,i) => `<option value="${i}">${escapeHtml(n)}</option>`).join('');
+  sel.value = pantoWith === null ? 'none' : String(pantoWith);
   settingsModal.classList.add('show');
 });
 document.getElementById('cancelSettings').addEventListener('click', () => settingsModal.classList.remove('show'));
@@ -489,6 +525,9 @@ document.getElementById('saveSettings').addEventListener('click', () => {
   const b = document.getElementById('nameB').value.trim() || 'Medicine 2';
   names = [a, b];
   saveNames(names);
+  const pv = document.getElementById('pantoWith').value;
+  pantoWith = pv === 'none' ? null : parseInt(pv);
+  savePantoWith(pantoWith);
   settingsModal.classList.remove('show');
   renderButtons();
   renderHistory();
@@ -501,6 +540,7 @@ const pastModal = document.getElementById('pastModal');
 document.getElementById('addPastBtn').addEventListener('click', () => {
   const sel = document.getElementById('pastMed');
   sel.innerHTML = names.map((n,i) => `<option value="${i}">${escapeHtml(n)}</option>`).join('')
+    + `<option value="${PANTO_INDEX}">Pantoprazole</option>`
     + `<option value="-1">Just a note (no medicine)</option>`;
   const now = new Date();
   document.getElementById('pastDate').value = now.toLocaleDateString('en-CA');
@@ -528,7 +568,11 @@ document.getElementById('savePast').addEventListener('click', () => {
     alert('A note-only record needs some text — otherwise there\'s nothing to log.');
     return;
   }
-  entries.push({ id: Date.now() + '-' + Math.random().toString(36).slice(2,7), medIndex, ts, feeling });
+  const pastEntry = { id: newId(), medIndex, ts, feeling };
+  entries.push(pastEntry);
+  if (medIndex !== null && medIndex === pantoWith){
+    entries.push({ id: newId(), medIndex: PANTO_INDEX, ts, feeling: '', linkedTo: pastEntry.id });
+  }
   saveEntries(entries);
   pastModal.classList.remove('show');
   renderButtons();
@@ -545,7 +589,7 @@ function exportCsv(){
     const d = new Date(e.ts);
     const dateStr = d.toLocaleDateString('en-CA'); // YYYY-MM-DD, unambiguous
     const timeStr = d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', hour12:false});
-    const med = e.medIndex === null ? 'Note' : (names[e.medIndex] || 'Medicine');
+    const med = medLabel(e.medIndex);
     const feeling = (e.feeling || '').replace(/"/g,'""');
     rows.push([dateStr, timeStr, med, feeling]);
   });
